@@ -1076,7 +1076,8 @@ MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band,
 #ifndef MEUI_CARD_COMPACT
   if (c->ctl & (MEUI_CTL_TIME | MEUI_CTL_VOL))
     meui_card_draw_ctl(ctx, c, ink, meui_card_ring(net, band) ? ink : net, face,
-                       kx + 2, kx + 3 * kw - 2, top);#endif
+                       kx + 2, kx + 3 * kw - 2, top);
+#endif
 
 #endif
 }
