@@ -1,4 +1,4 @@
-// MirrorApps shared card kit. Extracted from MirrorMap-engine's UI kit.
+// MirrorApps Cards for Pebble. Rendering, animation and gestures.
 // Copyright (c) 2026 Dan McCarthy. All rights reserved.
 // Include once in an overlay after meui_card.h. The host owns all state.
 #ifndef MM_OVERLAY
@@ -8,16 +8,15 @@
 #define MEUI_FN static __attribute__((unused))
 #endif
 
-// Monotonic milliseconds. time_ms() alone returns only the fraction of the
-// current second and wraps every second.
+// Combine whole seconds and the millisecond fraction. Use unsigned
+// differences for elapsed time across the 32-bit wraparound.
 MEUI_FN uint32_t meui_now_ms(void) {
   time_t sec; uint16_t ms;
   time_ms(&sec, &ms);
   return (uint32_t)sec * 1000u + ms;
 }
 
-// Cubic ease-out, 1 - (1 - t/dur)^3, in 1/1024ths (1024 = arrived).
-// Integer math: the curve the apps' float versions drew, to within a pixel.
+// Cubic ease-out in fixed point. A value of 1024 means the motion is complete.
 MEUI_FN int32_t meui_ease_out3(uint32_t t, uint32_t dur) {
   if (dur == 0 || t >= dur) return 1024;
   int32_t u = (int32_t)(((dur - t) << 10) / dur);   // 1024..1
@@ -45,43 +44,32 @@ MEUI_FN void meui_vcr_glyph(GContext *ctx, int kind, int cx, int cy, int s, GCol
 }
 
 // ----------------------------------------------------------------------------
-// MESSAGE CARD (2.5.0, MirrorMsg-watch#33). See meui_card.h.
+// Message cards
 // ----------------------------------------------------------------------------
 
-// Quadratic ease-in, (t/dur)^2, in 1/1024ths (1024 = arrived): the card
-// leaving gathers speed, as Quick View's does.
+// Quadratic ease-in accelerates the card during dismissal.
 MEUI_FN int32_t meui_ease_in2(uint32_t t, uint32_t dur) {
   if (dur == 0 || t >= dur) return 1024;
   int32_t u = (int32_t)((t << 10) / dur);
   return (u * u) >> 10;
 }
 
-// The network's colour, as the phone sent it (MeuiCard.color), or Vivid
-// Violet when it sent none (an old phone, an unknown network): the fallback
-// of Dan's final table (2.8.0; LavenderIndigo before). Since 2.10.0 it is
-// the badge's; from 2.7.0 to 2.9.0 it was the whole band's.
+// Use Vivid Violet when the host supplies no badge colour.
 MEUI_FN GColor meui_card_net(const MeuiCard *c) {
   GColor g;
   g.argb = c->color ? c->color : GColorVividVioletARGB8;
   return g;
 }
 
-// The band (2.10.0): the app's bottom-bar colour, or white from a caller
-// that leaves it clear (an app written for 2.7.0 to 2.9.0).
+// A clear background selects the default white card.
 MEUI_FN GColor meui_card_bg(const MeuiCardStyle *st) {
   return (st->bg.argb & 0xC0) ? st->bg : GColorWhite;
 }
 
-// The text's colour on a band: white or black, whichever has more contrast
-// on it (Dan's rule for the card, MirrorMsg-watch#33: readability first).
-// Relative luminance from the colour's 2-bit channels (0, 85, 170, 255 in
-// sRGB, linear 0, .091, .402, 1), in integers: black wins once the
-// luminance passes .179, where (L + .05)^2 = 1.05 x .05. For every row of
-// Dan's final table this gives his choice: black on Malachite (WhatsApp),
-// Vivid Cerulean (Telegram), Baby Blue Eyes (Discord) and Brilliant Rose
-// (Instagram); white on Vivid Violet (Google Messages and the fallback),
-// Duke Blue (Messenger), Blue (Signal) and Black (X). A colour added later
-// gets the same rule. (2.7.0 kept a list of colours instead.)
+// Choose the higher-contrast text colour for any GColor8 background.
+// The table converts each two-bit sRGB channel to linear light in
+// thousandths. Black and white give equal contrast near luminance 0.179,
+// where (L + 0.05)^2 = 1.05 * 0.05.
 MEUI_FN GColor meui_card_ink(GColor band) {
   static const uint16_t lin[4] = { 0, 91, 402, 1000 };   // per mille
   uint8_t a = band.argb;
@@ -90,22 +78,15 @@ MEUI_FN GColor meui_card_ink(GColor band) {
   return lum > 1791300 ? GColorBlack : GColorWhite;
 }
 
-// The sender's and the message's colour on the band (2.10.0): the app's
-// bottom-bar text colour, or white or black by contrast when it left it
-// clear.
+// An explicit text colour overrides the automatic contrast choice.
 MEUI_FN GColor meui_card_fg(const MeuiCardStyle *st, GColor band) {
   return (st->ink.argb & 0xC0) ? st->ink : meui_card_ink(band);
 }
 
-// The badge would melt into the band (2.10.0, Dan's rule): under 2:1
-// between them, (hi + .05) < 2 (lo + .05), on the colours the Time 2's
-// display really shows. Those are pebble-tool's screenshot colour
-// correction, the colours Dan's final table was measured on (they give its
-// figures: 3.8:1 for white on Vivid Violet, 14:1 for black on Malachite).
-// Relative luminance per mille, by GColor8 rgb (argb & 0x3F). Under 2:1 in
-// Dan's table: WhatsApp (1.5:1) and Discord (1.95:1) on the white bar, X
-// (1:1) on the black one. (On the nominal colours Discord would pass, at
-// 2.1:1, and Dan named it as one that needs the ring.)
+// Outline badges below 2:1 contrast with the card. The table stores
+// relative luminance in thousandths for each of the 64 RGB values after
+// Pebble screenshot colour correction. The correction matters near the
+// threshold, where nominal RGB can overstate the contrast on Time 2.
 MEUI_FN bool meui_card_ring(GColor badge, GColor band) {
   static const uint16_t lum[64] = {
        0,   13,   58,  142,   56,   69,  110,  191,
@@ -122,11 +103,8 @@ MEUI_FN bool meui_card_ring(GColor badge, GColor band) {
   return hi + 50 < 2 * (lo + 50);
 }
 
-// The network badge (2.10.0) with its top left at (bx, by): an 18 px
-// rounded square in the network's colour (net), a 1 px ring in the text's
-// colour (ink) when it would melt into the band, and a speech bubble on it
-// in white or black, whichever reads better (meui_card_ink, the rule of
-// Dan's table). No logos: the watch draws it from the colour alone.
+// Draw a speech bubble at (bx, by) on the service colour. The optional
+// one-pixel outline uses the card text colour.
 MEUI_FN void meui_card_badge(GContext *ctx, GColor net, GColor band, GColor ink,
                              int bx, int by) {
   const int s = MEUI_CARD_BADGE, r = MEUI_CARD_BADGE_R;
@@ -153,15 +131,14 @@ MEUI_FN int meui_card_text_w(int w) {
   return w - 2 * MEUI_CARD_MARGIN;
 }
 
-// The photo's size when the card has one to draw (2.9.0), else 0.
+// Return zero for an absent or unsupported photo.
 MEUI_FN int meui_card_photo_d(const MeuiCard *c) {
   int d = c->photo ? c->photo_d : 0;
   return d >= MEUI_CARD_PHOTO_MIN && d <= MEUI_CARD_PHOTO_D ? d : 0;
 }
 
-// The message's size ladder (2.12.0, Dan's pick of Nov 30): MirrorMsg's
-// enhanced view's, the first that fits in its lines. Bitham only for plain
-// text (it has no accents). Its glyphs sit lower in their line: the nudge up.
+// Try fonts from largest to smallest. Bitham lacks accented characters,
+// so only ASCII text uses it. The vertical offsets align the glyphs.
 #define MEUI_CARD_FONTS   4
 #define MEUI_CARD_TEXT_Y  23   // the message's first line, below the card's top
 #define MEUI_CARD_FOOT    6    // under its last line
@@ -206,10 +183,9 @@ MEUI_FN const char *meui_card_skip(const char *s) {
   return s;
 }
 
-// Where word wrap ends the first line of s at width lw in f, in bytes
-// (2.9.0; in f since 2.12.0): after the last word that still fits on it, or
-// at a line break. A first word too long for the line breaks between
-// characters (never inside one). The whole of s when it fits on one line.
+// Return the first line length in bytes. Wrap at a word boundary or an
+// explicit newline. If the first word overflows, break between UTF-8
+// characters so the second line starts with a complete character.
 MEUI_FN int meui_card_line1(const char *s, GFont f, int lw) {
   char buf[MEUI_CARD_TEXT_LEN];
   int fit = 0;
@@ -235,13 +211,11 @@ MEUI_FN int meui_card_line1(const char *s, GFont f, int lw) {
   return i;
 }
 
-// Fit the band to the message at screen width w (2.12.0): the first size on
-// the ladder it fits in that size's lines, else the last, cut with "...".
-// With a photo (2.9.0) the first line is the narrower one beside it, and
-// the rest goes under it, full width; the card is then at least
-// MEUI_CARD_H tall (the photo's room).
+// Measure the card at width w. Only the first line shares space with
+// the photo. If no font fits, cap the line count and let the renderer
+// add an ellipsis.
 MEUI_FN void meui_card_fit(MeuiCard *c, int w) {
-  if (c->kind == MEUI_CARD_KIND_MUSIC) {   // (2.14.0) its two lines, and the keys when open
+  if (c->kind == MEUI_CARD_KIND_MUSIC) {   // Music layout depends on the controls and expansion state.
     c->brk = 0;
     c->font = MEUI_CARD_FONTS - 1;
     c->h = (int16_t)(c->music & MEUI_MUSIC_OPEN ? meui_card_music_open_h(c) : MEUI_CARD_MUSIC_H);
@@ -270,9 +244,8 @@ MEUI_FN void meui_card_fit(MeuiCard *c, int w) {
   c->h = (int16_t)h;
 }
 
-// Send it out, down or sideways (MEUI_CARD_DOWN / LEFT / RIGHT), from
-// wherever it is now. why: the MEUI_CARD_EV_* behind it, kept in c->why
-// for the app when MEUI_CARD_EV_GONE comes. Then run meui_card_step().
+// Animate dismissal from the current position. The host can inspect
+// c->why when meui_card_step() reports MEUI_CARD_EV_GONE.
 MEUI_FN void meui_card_leave(MeuiCard *c, int dir, int why, uint32_t now) {
   if (c->phase == MEUI_CARD_HIDDEN) return;
   c->phase = MEUI_CARD_OUT;
@@ -283,11 +256,9 @@ MEUI_FN void meui_card_leave(MeuiCard *c, int dir, int why, uint32_t now) {
   c->t0 = now;
 }
 
-// A new message is in c (token, sender, text, colour). Hidden or leaving:
-// it slides up fresh, after c->wait ms (the app's bottom bar getting out of
-// its way). Already up: the newest replaces the text, one more waits behind
-// it, and the timeout starts again. w: the screen's width. Then run
-// meui_card_step().
+// Measure the host-supplied content. A new card enters after c->wait ms.
+// Replacing visible content increments the stack count without restarting
+// the entrance animation. Call meui_card_step() after either change.
 MEUI_FN void meui_card_put(MeuiCard *c, int w, uint32_t now) {
   bool up = c->phase != MEUI_CARD_HIDDEN && c->phase != MEUI_CARD_OUT;
   uint32_t wait = up ? 0 : c->wait;
@@ -307,11 +278,9 @@ MEUI_FN void meui_card_put(MeuiCard *c, int w, uint32_t now) {
   c->until = now + wait + MEUI_CARD_SHOW_MS;
 }
 
-// Advance the card to now. Returns when to run it again, in ms (0: no
-// timer needed: it is hidden, at rest (2.11.0: it stays) or a finger holds it). The app redraws after
-// every step. *ev is MEUI_CARD_EV_GONE on the step where it has left the
-// screen (c->why: MEUI_CARD_EV_OPEN, _DISMISS or _TIMEOUT), else NONE.
-// w: the screen's width.
+// Advance the animation and return the delay in milliseconds until the
+// next step. Zero stops the timer. Redraw after every step, including
+// the one that reports MEUI_CARD_EV_GONE.
 MEUI_FN uint32_t meui_card_step(MeuiCard *c, uint32_t now, int w, int *ev) {
   *ev = MEUI_CARD_EV_NONE;
   uint32_t t = now - c->t0;
@@ -323,10 +292,8 @@ MEUI_FN uint32_t meui_card_step(MeuiCard *c, uint32_t now, int w, int *ev) {
       c->dy = (int16_t)(c->h + MEUI_CARD_SHADOW);
       return (uint32_t)early;
     }
-    // Quick View's slide-up on the Time 2 (peek.c: y 228, 227, 208, 165,
-    // 167, 168, 169 for a 59 px band resting at 169), per frame, in
-    // thousandths of the band's height (and its shadow, 2.8.0) below its
-    // resting place.
+    // Vertical offsets in thousandths of the combined card and shadow height.
+    // Negative values create a short overshoot before the card settles.
     static const int16_t in[MEUI_CARD_IN_FRAMES] = { 1000, 983, 661, -68, -34, -17, 0 };
     uint32_t k = t / MEUI_CARD_FRAME_MS;
     if (k < MEUI_CARD_IN_FRAMES) {
@@ -349,8 +316,8 @@ MEUI_FN uint32_t meui_card_step(MeuiCard *c, uint32_t now, int w, int *ev) {
     c->phase = MEUI_CARD_UP;
     c->dx = 0;
     c->dy = 0;
-    // A hand on the card was a look at it: a shake waits its full time again.
-    // The music card (2.14.0) keeps the app's time, but no less than its own.
+    // Restart the shake delay after touch. For timed music cards, preserve
+    // a later deadline set by the host.
     if (c->kind != MEUI_CARD_KIND_MUSIC || (c->music & MEUI_MUSIC_STAY)) {
       c->until = now + MEUI_CARD_SHOW_MS;
     } else {
@@ -360,10 +327,9 @@ MEUI_FN uint32_t meui_card_step(MeuiCard *c, uint32_t now, int w, int *ev) {
     }
   }
   if (c->phase == MEUI_CARD_UP) {
-    // A message stays (2.11.0): BACK, a swipe or a shake. So does a music
-    // card being paged through (MEUI_MUSIC_STAY).
+    // Messages and pinned music cards wait for explicit dismissal.
     if (c->kind != MEUI_CARD_KIND_MUSIC || (c->music & MEUI_MUSIC_STAY)) return 0;
-    int32_t left = (int32_t)(c->until - now);        // the music card (2.14.0) leaves by itself
+    int32_t left = (int32_t)(c->until - now);
     if (left > 0) return (uint32_t)left;
     meui_card_leave(c, MEUI_CARD_DOWN, MEUI_CARD_EV_TIMEOUT, now);
     t = 0;
@@ -388,15 +354,10 @@ MEUI_FN uint32_t meui_card_step(MeuiCard *c, uint32_t now, int w, int *ev) {
   return 0;   // HIDDEN, or DRAG (the finger moves it)
 }
 
-// One touch event, once meui_card_hit() said the touchdown was on the card
-// (the app sends every event up to the liftoff here, and none to the map).
-// DOWN catches the card where it is; MOVE drags it down or sideways (the
-// axis is set by the first 10 px); UP decides. Returns MEUI_CARD_EV_OPEN
-// for a tap, MEUI_CARD_EV_DISMISS for a swipe that sent it out, else
-// MEUI_CARD_EV_NONE; with paging on (2.13.0), MEUI_CARD_EV_OLDER / _NEWER
-// for a sideways swipe the app then answers by putting that message in. The
-// app redraws after each, and after UP runs meui_card_step() (it springs
-// back, comes in or leaves). w: the screen's width.
+// After meui_card_hit() accepts a touch, keep the entire gesture here.
+// The first movement past the drag threshold locks the axis. On release,
+// handle the returned event and restart meui_card_step(). Redraw after
+// each touch, including when the card follows the finger.
 MEUI_FN int meui_card_touch(MeuiCard *c, int type, int x, int y, uint32_t now, int w) {
   if (type == MEUI_CARD_TOUCH_DOWN) {
     if (c->phase == MEUI_CARD_HIDDEN || c->phase == MEUI_CARD_OUT) return MEUI_CARD_EV_NONE;
@@ -428,7 +389,7 @@ MEUI_FN int meui_card_touch(MeuiCard *c, int type, int x, int y, uint32_t now, i
   bool quick = dur <= MEUI_CARD_SWIPE_MAX_MS;
   if (c->axis == 0) {
     if (dur <= MEUI_MT_TAP_MAX_MS && c->kind == MEUI_CARD_KIND_MUSIC) {
-      c->phase = MEUI_CARD_BACK;   // (2.14.0) it stays: the app opens it or presses a key
+      c->phase = MEUI_CARD_BACK;   // Keep music controls available after a tap.
       c->fx = c->dx;
       c->fy = c->dy;
       c->t0 = now;
@@ -440,19 +401,16 @@ MEUI_FN int meui_card_touch(MeuiCard *c, int type, int x, int y, uint32_t now, i
     }
   } else if (c->axis == 1) {
     if ((quick && ax >= MEUI_CARD_SWIPE_MIN_PX) || ax * 3 >= w) {
-      // (2.20.0) The one-row music card never leaves sideways: it is the
-      // newest card, nothing in front of it (Dan, Nov 30). Right, an earlier
-      // message comes in (below) when there is one; else, and always left,
-      // it springs back and the app changes its set of keys.
+      // Horizontal swipes on the single row switch control sets, except
+      // when a swipe right can show an older message.
       int set = 0;
       if (c->kind == MEUI_CARD_KIND_MUSIC && (c->music & MEUI_MUSIC_ROW) &&
           !(mx > 0 && (c->page & MEUI_CARD_PAGE_OLDER))) {
         set = mx < 0 ? MEUI_CARD_EV_SET_NEXT : MEUI_CARD_EV_SET_PREV;
       } else if (c->page & MEUI_CARD_PAGE_ON) {
-        // Paging (2.13.0): right, the earlier message; left, the later one. The
-        // app puts it in on this event (meui_card_fit after); it comes in from
-        // the side the finger left, springing to its place. Nothing that way:
-        // it springs back (below).
+        // The host replaces the content and calls meui_card_fit() on a
+        // page change. At either end of the list, the current card returns
+        // to its resting position.
         int way = mx > 0 ? MEUI_CARD_PAGE_OLDER : MEUI_CARD_PAGE_NEWER;
         if (c->page & way) {
           c->phase = MEUI_CARD_BACK;
@@ -479,7 +437,7 @@ MEUI_FN int meui_card_touch(MeuiCard *c, int type, int x, int y, uint32_t now, i
     meui_card_leave(c, MEUI_CARD_DOWN, MEUI_CARD_EV_DISMISS, now);
     return MEUI_CARD_EV_DISMISS;
   }
-  // Not a tap or a swipe: back to its place.
+  // Return to the resting position after an incomplete gesture.
   c->phase = MEUI_CARD_BACK;
   c->fx = c->dx;
   c->fy = c->dy;
@@ -487,8 +445,8 @@ MEUI_FN int meui_card_touch(MeuiCard *c, int type, int x, int y, uint32_t now, i
   return MEUI_CARD_EV_NONE;
 }
 
-// The finger's gesture was taken away (the screen changed under it): the
-// card goes back to its place. Then run meui_card_step().
+// If the host interrupts a drag, cancel it and resume meui_card_step()
+// to return the card to its resting position.
 MEUI_FN void meui_card_touch_cancel(MeuiCard *c, uint32_t now) {
   if (c->phase != MEUI_CARD_DRAG) return;
   c->phase = MEUI_CARD_BACK;
@@ -497,9 +455,8 @@ MEUI_FN void meui_card_touch_cancel(MeuiCard *c, uint32_t now) {
   c->t0 = now;
 }
 
-// Interleaved Gradient Noise in integers, 0..255: the bottom bar's dither
-// (the apps' fract(52.9829189 * fract(0.06711056 x + 0.00583715 y)), in
-// fixed point: no floats in the kit). Stable in (x, y), so no sizzle.
+// Interleaved gradient noise in fixed point, returning 0..255.
+// Sample in screen coordinates to keep the dither stable during motion.
 MEUI_FN int meui_ign(int x, int y) {
   uint32_t in = ((uint32_t)x * 1125917u + (uint32_t)y * 97931u) & 0xFFFFFFu;   // Q24
   return (int)((((in >> 8) * 13564u) & 0xFFFFFFu) >> 16);
@@ -509,8 +466,7 @@ MEUI_FN int meui_ign(int x, int y) {
 // card, 1.. the ones peeking out behind it), or 0x7FFF where it has none.
 // x, w: the front card's left and width; top: its top.
 MEUI_FN int meui_card_edge_y(int k, int sx, int x, int w, int top) {
-  // How far below the top the edge is, e columns in from a side: the
-  // rounded corner (radius 12; MirrorMap's bar shadow works out the same).
+  // Vertical inset of the rounded corner at each distance from the side.
   static const uint8_t cut[MEUI_CARD_RADIUS] = { 12, 8, 6, 5, 4, 3, 2, 2, 1, 1, 1, 1 };
   int l = x + k * 6, r = x + w - k * 6;   // [l, r)
   if (sx < l || sx >= r) return 0x7FFF;
@@ -518,13 +474,10 @@ MEUI_FN int meui_card_edge_y(int k, int sx, int x, int w, int top) {
   return top - k * MEUI_CARD_EDGE + (e < MEUI_CARD_RADIUS ? cut[e] : 0);
 }
 
-// The bottom bar's dithered shadow above cards k0..k1 of the stack (in each
-// column, above the highest of them), rows deep: 6 for the stack's outline
-// over the map, 1 (the solid line) between a card and the one behind it.
-// Written into the frame buffer: the card layer covers the whole screen,
-// x0..x0+sw wide and screen_h tall. Every row is clamped to the screen
-// (gbitmap_get_data_row_info does no bounds checking; past the last row is
-// the glyph cache on the Time 2, MirrorMap 0.85.0).
+// Trace the highest edge of the stack in each column. Use six rows of
+// dither around the stack and a single solid row between adjacent cards.
+// Clamp every row to the framebuffer. gbitmap_get_data_row_info() does
+// no bounds checking and an overrun can corrupt the glyph cache.
 MEUI_FN void meui_card_shadow(GContext *ctx, GColor col, int k0, int k1, int rows,
                               int x, int w, int top, int x0, int sw, int screen_h) {
   static const uint8_t thr[MEUI_CARD_SHADOW] = { 255, 191, 128, 96, 64, 31 };
@@ -565,9 +518,8 @@ MEUI_FN void meui_card_fill(GContext *ctx, GColor band, int k, int x, int w, int
                      GCornerTopLeft | GCornerTopRight);
 }
 
-// The photo (2.9.0, d x d GColor8, clear outside its circle) with its top
-// left at (px, py), straight into the frame buffer like the shadow, clipped
-// to the screen (x0..x0+sw, rows above screen_h).
+// Draw the square GColor8 photo at (px, py), clipping to the screen and
+// skipping transparent pixels outside the circle.
 MEUI_FN void meui_card_blit(GContext *ctx, const uint8_t *src, int d, int px, int py,
                             int x0, int sw, int screen_h) {
   if (py >= screen_h || py + d <= 0) return;
@@ -589,11 +541,8 @@ MEUI_FN void meui_card_blit(GContext *ctx, const uint8_t *src, int d, int px, in
   graphics_release_frame_buffer(ctx, fb);
 }
 
-// The music card's album art (2.16.0): rows and columns of a w-wide GColor8
-// picture (or, with cell > 1, of blocks each cell px square) put on the
-// card from (px, py), straight into the frame buffer like the photo. src
-// row sy0 lands on py. Clipped to the card (cx..cx+cw, its rounded top
-// corners: MEUI_CARD_RADIUS from top) and the screen; clear pixels skipped.
+// Clip album art to the screen and rounded top corners. Each source
+// pixel covers a cell by cell square. Source row sy0 starts at py.
 static int meui_card_corner_in(int dy) {
   if (dy >= MEUI_CARD_RADIUS) return 0;
   int r = MEUI_CARD_RADIUS, y = r - dy, i = 0;
@@ -644,15 +593,14 @@ MEUI_FN void meui_card_draw_art(GContext *ctx, const MeuiCard *c, int x, int w, 
                       x, w, top, x0, scr_w, screen_h);
   }
   bool row = (c->music & (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN)) == (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN);
-  if ((st == MEUI_ART_SMALL || st == MEUI_ART_BLUR) && !row) {   // the square, where a photo goes
-                                                                 // (not beside the one row, 2.20.0)
+  if ((st == MEUI_ART_SMALL || st == MEUI_ART_BLUR) && !row) {   // The single row needs the full width.
     meui_card_art_put(ctx, c->art, c->art_w, c->art_h, 1, 0, x + MEUI_CARD_PHOTO_X,
                       top + MEUI_CARD_PHOTO_Y, x, w, top, x0, scr_w, screen_h);
   } else if (st == MEUI_ART_BIG || st == MEUI_ART_FULL) {
 #else
   if (st == MEUI_ART_BIG) {
 #endif
-    int cell = c->art_h <= MEUI_ART_HALF_H ? 2 : 1;      // half size: 2x2 blocks (2.17.0)
+    int cell = c->art_h <= MEUI_ART_HALF_H ? 2 : 1;      // Expand half-resolution art.
     int ah = c->art_h * cell;
     int sy0 = ah > ch ? (ah - ch) / 2 : 0;               // a shorter card: the middle rows
     meui_card_art_put(ctx, c->art, c->art_w, c->art_h, cell, sy0, x, top,
@@ -660,8 +608,7 @@ MEUI_FN void meui_card_draw_art(GContext *ctx, const MeuiCard *c, int x, int w, 
   }
 }
 
-// The music card's signs (2.14.0): previous or next (two triangles and a bar,
-// dir -1 / +1), size s, centred on (cx, cy).
+// Draw the previous or next glyph centred on (cx, cy).
 MEUI_FN void meui_card_skip_glyph(GContext *ctx, int dir, int cx, int cy, int s, GColor col) {
   graphics_context_set_stroke_color(ctx, col);
   graphics_context_set_fill_color(ctx, col);
@@ -679,9 +626,7 @@ MEUI_FN void meui_card_skip_glyph(GContext *ctx, int dir, int cx, int cy, int s,
   graphics_fill_rect(ctx, GRect(dir > 0 ? bar : bar - 1, cy - r, 2, s), 0, GCornerNone);
 }
 // ---------------------------------------------------------------------------
-// The music card's controls (2.19.0, MirrorMap#98): the player's badge, the
-// time line, the volume bar, and the glyphs the apps put on their button
-// bars for the Volume and Skip sets.
+// Music controls, player badge and button glyphs
 // ---------------------------------------------------------------------------
 // A shallow bow 2 px thick, w px either side of cx: its middle on row y,
 // its ends `rise` rows lower (rise > 0, an arch) or higher (< 0, a smile).
@@ -869,7 +814,7 @@ MEUI_FN void meui_card_draw_ctl(GContext *ctx, const MeuiCard *c, GColor ink, GC
   }
 }
 // ---------------------------------------------------------------------------
-// THE ONE ROW (2.20.0, meui_card.h): the open card with MEUI_MUSIC_ROW.
+// Single-row controls for an expanded music card
 // ---------------------------------------------------------------------------
 // The row's left and width for a card at x, w wide (short of keys_in).
 MEUI_FN int meui_card_row_x(int x) { return x + MEUI_CARD_MUSIC_ROW_X; }
@@ -1003,10 +948,8 @@ MEUI_FN void meui_card_draw_row(GContext *ctx, const MeuiCard *c, GColor band, G
                        0, GCornerNone);
   }
 }
-// The music card's contents (2.14.0): the play or pause sign in the badge, the
-// song and the artist, and when open the three keys. With a player (2.19.0)
-// its colour and mark are in the badge, and its colour is the accent; the
-// time line and the volume bar go under the keys, as wide as they are.
+// Draw track information and playback controls. A known player supplies
+// the badge and accent colour. Otherwise the badge shows playback state.
 MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band, GColor ink,
                                   GColor net, int x, int w, int top) {
   bool nothing = c->music & MEUI_MUSIC_NOTHING, playing = c->music & MEUI_MUSIC_PLAYING;
@@ -1032,11 +975,11 @@ MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band,
   int tx = x + MEUI_CARD_MARGIN, ne = bx - MEUI_CARD_BADGE_GAP;
 #ifndef MEUI_CARD_COMPACT
   if ((c->music & (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN)) == (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN)) {
-    meui_card_draw_row(ctx, c, band, ink, net, x, w, top, ne);   // (2.20.0) the one row
+    meui_card_draw_row(ctx, c, band, ink, net, x, w, top, ne);
     return;
   }
 #endif
-  // The art (2.16.0) moves the text: right of the square, or over BIG's fade.
+  // Offset the text for a thumbnail or the faded edge of large artwork.
   if (c->art && c->art_w) {
     if (c->art_style == MEUI_ART_SMALL || c->art_style == MEUI_ART_BLUR)
       tx = x + MEUI_CARD_PHOTO_X + c->art_w + MEUI_CARD_PHOTO_GAP;
@@ -1052,13 +995,11 @@ MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band,
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   if (!(c->music & MEUI_MUSIC_OPEN)) return;
 #if !defined(MEUI_CARD_ROW_ONLY)
-  // (An app that only ever sets MEUI_MUSIC_ROW defines MEUI_CARD_ROW_ONLY
-  // before including this file, and its blob goes without this layout, 2.20.0.)
-  // The keys: dark on a light band, light on a dark one; the pressed one in the
-  // badge's colour; one that can't act greyed.
+  // The standard layout shows all three playback keys. The accent marks
+  // the active key and grey indicates an unavailable action.
   bool light = meui_card_ink(band).argb == GColorBlack.argb;
   GColor face = light ? GColorLightGray : GColorDarkGray;
-  int kx = x + MEUI_CARD_MARGIN, kw = (w - 2 * MEUI_CARD_MARGIN - c->keys_in) / 3;   // (keys_in 2.18.0)
+  int kx = x + MEUI_CARD_MARGIN, kw = (w - 2 * MEUI_CARD_MARGIN - c->keys_in) / 3;
   int ky = top + MEUI_CARD_MUSIC_KEYS_Y, kh = MEUI_CARD_MUSIC_KEY_H;
   for (int k = 0; k < 3; k++) {
     int key = MEUI_MUSIC_KEY_PREV + k;
@@ -1072,7 +1013,7 @@ MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band,
     if (key == MEUI_MUSIC_KEY_PLAY) meui_vcr_glyph(ctx, playing ? MEUI_VCR_PAUSE : MEUI_VCR_PLAY, cx + (playing ? 0 : 2), cy, 16, g);
     else meui_card_skip_glyph(ctx, key == MEUI_MUSIC_KEY_PREV ? -1 : 1, cx, cy, 14, g);
   }
-  // The time line and the volume bar (2.19.0), under the keys and as wide.
+  // Align the progress and volume bars with the keys.
 #ifndef MEUI_CARD_COMPACT
   if (c->ctl & (MEUI_CTL_TIME | MEUI_CTL_VOL))
     meui_card_draw_ctl(ctx, c, ink, meui_card_ring(net, band) ? ink : net, face,
@@ -1081,10 +1022,8 @@ MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band,
 
 #endif
 }
-// Draw the card over whatever is under it: the screen spans x0..x0+w and
-// ends at screen_h (the card's foot). The card layer must cover the whole
-// screen (the shadow goes straight into the frame buffer). Nothing when
-// hidden.
+// Draw from a full-screen layer. The shadow uses framebuffer coordinates.
+// The card starts at x0, spans w pixels and rests against screen_h.
 MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyle *st,
                             int x0, int w, int screen_h) {
   if (c->phase == MEUI_CARD_HIDDEN) return;
@@ -1093,27 +1032,25 @@ MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyl
   int more = c->count > 1 ? c->count - 1 : 0;
   int edges = more > MEUI_CARD_EDGES ? MEUI_CARD_EDGES : more;
   if (top - edges * MEUI_CARD_EDGE - MEUI_CARD_SHADOW >= screen_h) return;   // waiting below
-  // The bar's colours, day or night (2.10.0), and the network's for the
-  // badge.
+  // The host sets the palette and each message supplies its badge colour.
   GColor band = meui_card_bg(st);
   GColor ink = meui_card_fg(st, band);
   GColor net = meui_card_net(c);
-  if (meui_card_art_dark(c)) { band = GColorBlack; ink = GColorWhite; }   // (2.16.0)
+  if (meui_card_art_dark(c)) { band = GColorBlack; ink = GColorWhite; }
   graphics_context_set_antialiased(ctx, true);
-  // The bar's shadow along the stack's outline, over the map. Then the
-  // cards waiting behind, the furthest first, each nearer one with the
-  // shadow's solid line along its top, so cards of one colour stay apart.
+  // Draw the outer shadow once, then paint from back to front. A thin
+  // separator keeps adjacent cards of the same colour distinct.
   meui_card_shadow(ctx, st->rule, 0, edges, MEUI_CARD_SHADOW, x, w, top, x0, w, screen_h);
   for (int k = edges; k >= 0; k--) {
     if (k < edges) meui_card_shadow(ctx, st->rule, k, k, 1, x, w, top, x0, w, screen_h);
     meui_card_fill(ctx, band, k, x, w, top, screen_h);
   }
-  if (c->kind == MEUI_CARD_KIND_MUSIC) {   // (2.14.0) its own contents
-    meui_card_draw_art(ctx, c, x, w, top, x0, w, screen_h);   // (2.16.0) under them
+  if (c->kind == MEUI_CARD_KIND_MUSIC) {
+    meui_card_draw_art(ctx, c, x, w, top, x0, w, screen_h);
     meui_card_draw_music(ctx, c, band, ink, net, x, w, top);
     return;
   }
-  // The network badge at the top right, level with the sender (2.10.0).
+  // Align the badge with the sender.
   int bx = x + w - MEUI_CARD_BADGE_X - MEUI_CARD_BADGE;
   meui_card_badge(ctx, net, band, ink, bx, top + MEUI_CARD_BADGE_Y);
   int ne = bx - MEUI_CARD_BADGE_GAP;   // where the sender's row ends
@@ -1133,8 +1070,7 @@ MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyl
                        GRect(ne - pw, top + 6, pw, 22),
                        GTextOverflowModeFill, GTextAlignmentRight, NULL);
   }
-  // The sender's photo (2.9.0): a circle on the left, centred on the sender
-  // and the first line of message, which start right of it.
+  // Reserve the full photo slot even when the image is smaller.
   int d = meui_card_photo_d(c);
   int nx = tx;
   if (d) {
@@ -1144,16 +1080,12 @@ MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyl
     nx = x + MEUI_CARD_PHOTO_TX;
   }
   int nw = tx + tw - nx;
-  // The sender in bold, short of the badge (and "+N"), the message under it:
-  // both from the left edge (or the photo), the message across the card; at
-  // most two lines of message, ending in "..."
+  // Leave room for the badge and overflow count beside the sender.
   graphics_context_set_text_color(ctx, ink);
   graphics_draw_text(ctx, c->sender, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
                      GRect(nx, top - 4, ne - pw - nx, 34),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  // The message in the size put() picked (2.12.0), its lines up to that
-  // size's; the box a few px past them so the last one shows and any more
-  // end it with "...".
+  // Pad the text box so the last line and any ellipsis remain visible.
   int fi = c->font < MEUI_CARD_FONTS ? c->font : MEUI_CARD_FONTS - 1;
   GFont f = meui_card_font(fi);
   int lh = meui_card_lh(f), up = MEUI_CARD_FONT_UP[fi], ty = top + MEUI_CARD_TEXT_Y - up;
@@ -1162,8 +1094,7 @@ MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyl
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
     return;
   }
-  // With the photo: the first line as put() measured it, beside the photo;
-  // the rest full width under it.
+  // Use the saved break beside the photo and the full width below it.
   char line[MEUI_CARD_TEXT_LEN];
   meui_card_head(line, c->text, c->brk);
   graphics_draw_text(ctx, line, f, GRect(nx, ty, nw, lh + 4 + up),
@@ -1175,25 +1106,18 @@ MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyl
 }
 
 // ----------------------------------------------------------------------------
-// THE MUSIC CARD'S MOTION (2.18.0, MirrorMov#70). See meui_card.h, THE
-// MUSIC CARD. MirrorMap's own (its ov_card.c: card_regrow, music_pull and the
-// grow in OP_CARD_TOUCH, MirrorMap#135 and #139) until MirrorMov's music
-// card came: one copy for both apps. What a key or a tap does stays the
-// app's. w is the card's width, as meui_card_touch() takes it.
+// Music card motion. The host handles playback commands.
 // ----------------------------------------------------------------------------
 
-// How long the music card stays from now: a pop-up, open, or "Nothing
-// playing" (the app's meui_card_hold() after a put or a press).
+// Default hold time after a track change or control press.
 MEUI_FN uint32_t meui_card_music_ms(const MeuiCard *c) {
   return c->music & MEUI_MUSIC_NOTHING ? MEUI_CARD_MUSIC_IDLE_MS
        : c->music & MEUI_MUSIC_OPEN    ? MEUI_CARD_MUSIC_OPEN_MS
                                        : MEUI_CARD_MUSIC_POP_MS;
 }
-// The card's height changed where it stands (opening, or settling small
-// after a pull; Dan, MirrorMap#98: "an animated grow, not an insta-pop"):
-// its top stays where it was, then it springs to its new rest (the BACK
-// motion). At rest or springing only: one sliding in or under a finger
-// moves as it is. old_h: its height before. Then run meui_card_step().
+// Keep the top edge in place when the height changes, then animate it to
+// its new position. Leave an entrance, drag or exit in progress alone.
+// Pass the previous height and resume meui_card_step() afterwards.
 MEUI_FN void meui_card_regrow(MeuiCard *c, int old_h, uint32_t now) {
   if (c->phase != MEUI_CARD_UP && c->phase != MEUI_CARD_BACK) return;
   c->dy = (int16_t)(c->dy + c->h - old_h);
@@ -1203,8 +1127,7 @@ MEUI_FN void meui_card_regrow(MeuiCard *c, int old_h, uint32_t now) {
   c->phase = MEUI_CARD_BACK;
   c->t0 = now;
 }
-// Open or small (open: MEUI_MUSIC_OPEN), refitted, springing from where it
-// stands to its rest, its time started again.
+// Fit the new layout, animate the height change and reset the deadline.
 MEUI_FN void meui_card_music_settle(MeuiCard *c, bool open, int w, uint32_t now) {
   int old_h = c->h;
   if (open) c->music |= MEUI_MUSIC_OPEN;
@@ -1213,21 +1136,16 @@ MEUI_FN void meui_card_music_settle(MeuiCard *c, bool open, int w, uint32_t now)
   meui_card_regrow(c, old_h, now);
   meui_card_hold(c, now, meui_card_music_ms(c));
 }
-// The swipe up from the bottom edge (Dan, MirrorMap#98: "can my drag up
-// length decide if it stays small or comes out large"), once the app has
-// put the music card up (as a page: it stays). shown >= 0: px of it the
-// finger has out from the screen's foot; it is drawn open, so its keys rise
-// into view with it. shown < 0: let go. With MEUI_CARD_MUSIC_PULL_OPEN px or
-// more out it stays open, else it settles small; either way it springs to
-// its rest. False when it isn't the music card on screen (or, let go, at
-// rest under the finger). The app redraws, and after a let-go runs
-// meui_card_step().
+// For a pull from the bottom edge, pass the height currently visible in
+// pixels. Draw the expanded layout as it comes into view. On release,
+// pass a negative value to settle the card and resume meui_card_step().
+// Return false if the current card cannot handle the pull.
 MEUI_FN bool meui_card_pull(MeuiCard *c, int shown, int w, uint32_t now) {
   if (c->kind != MEUI_CARD_KIND_MUSIC) return false;
   if (shown >= 0) {
     if (c->phase == MEUI_CARD_HIDDEN || c->phase == MEUI_CARD_OUT) return false;
     c->music |= MEUI_MUSIC_OPEN;
-    int h = meui_card_music_open_h(c), dy = h - shown;   // with its controls' rows (2.19.0)
+    int h = meui_card_music_open_h(c), dy = h - shown;
     c->h = (int16_t)h;   // the sheet the finger pulls (fit puts it right when let go)
     c->dx = 0;
     c->dy = (int16_t)(dy < 0 ? 0 : dy > h + MEUI_CARD_SHADOW ? h + MEUI_CARD_SHADOW : dy);
@@ -1235,39 +1153,31 @@ MEUI_FN bool meui_card_pull(MeuiCard *c, int shown, int w, uint32_t now) {
     return true;
   }
   if (c->phase != MEUI_CARD_UP) return false;
-  // (2.20.0) The one-row card is barely taller than the small one: open from
-  // half way between them.
+  // Use the midpoint for the short distance between the two row heights.
   int open_px = (c->music & MEUI_MUSIC_ROW) ? (MEUI_CARD_MUSIC_H + MEUI_CARD_MUSIC_ROW_H) / 2
                                             : MEUI_CARD_MUSIC_PULL_OPEN;
   meui_card_music_settle(c, c->h - c->dy >= open_px, w, now);
   return true;
 }
-// meui_card_touch() for every card, the music card too (call it instead).
-// The small music card dragged up (Dan: "swiping up on the small card should
-// make it big") grows under the finger, from MEUI_CARD_MUSIC_H to
-// meui_card_music_open_h() (the card never lifts off the bottom edge, so its
-// height follows), drawn open so its keys rise into view; let go past half
-// way and it stays open, else it settles small, springing into place either
-// way. Those events answer MEUI_CARD_EV_NONE; a sideways drag pages as
-// before. Every other answer is meui_card_touch()'s (a tap on the music
-// card: MEUI_CARD_EV_TAP, for the app). The app redraws after each, and
-// after UP runs meui_card_step().
+// Use this wrapper in place of meui_card_touch() for drag-to-expand.
+// The bottom edge stays anchored as the height follows the finger.
+// Release at or beyond the midpoint to expand, or earlier to collapse.
+// Horizontal gestures and taps use the usual card events. Redraw on
+// every touch and resume meui_card_step() on release.
 MEUI_FN int meui_card_music_touch(MeuiCard *c, int type, int x, int y, uint32_t now, int w) {
   int ev = meui_card_touch(c, type, x, y, now, w);
-  if (type == MEUI_CARD_TOUCH_DOWN)   // 1: the small card grows; 2 (2.20.0): the open one-row card shrinks
+  if (type == MEUI_CARD_TOUCH_DOWN)   // Track expansion (1) or single-row collapse (2).
     c->grow = c->kind != MEUI_CARD_KIND_MUSIC ? 0 : !(c->music & MEUI_MUSIC_OPEN) ? 1
             : (c->music & MEUI_MUSIC_ROW) ? 2 : 0;
-  if (c->grow && c->axis == 1) c->grow = 0;   // sideways: paging, not this
+  if (c->grow && c->axis == 1) c->grow = 0;   // Horizontal gestures use paging.
   if (c->grow == 2 && c->axis == 2 && (type == MEUI_CARD_TOUCH_MOVE || type == MEUI_CARD_TOUCH_UP)) {
-    // (2.20.0, Dan: "a half swipe down to restore the mini music card") Down
-    // from the open card: the first px of it shrink the card to the small
-    // one under the finger, the rest move it down. Let go short of a
-    // dismissing swipe (meui_card_touch's: far, or fast) and it settles small.
+    // A downward drag first collapses the row, then moves the card.
+    // A short drag leaves it collapsed. A dismissal takes precedence.
     int open_h = meui_card_music_open_h(c), span = open_h - MEUI_CARD_MUSIC_H;
     int down = y - c->ty0, s;
     if (down < 0) down = 0;
     s = down < span ? down : span;
-    if (ev == MEUI_CARD_EV_DISMISS) { c->grow = 0; return ev; }   // gone, as before
+    if (ev == MEUI_CARD_EV_DISMISS) { c->grow = 0; return ev; }
     c->h = (int16_t)(open_h - s);
     c->dy = (int16_t)(c->dy - s);   // meui_card_touch moved it the whole way down
     if (type == MEUI_CARD_TOUCH_MOVE) return MEUI_CARD_EV_NONE;
