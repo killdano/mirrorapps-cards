@@ -10,8 +10,8 @@ alone does not connect an app to MirrorMsg or Dash.
 
 ## Include the renderer
 
-Keep [meui_card.h](meui_card.h) and [meui_card.c](meui_card.c) at the same
-revision. Add their directory to your include path. The header defines the
+Keep [meui_card.h](meui_card.h), [meui_card.c](meui_card.c) and
+[meui_card_overlay.h](meui_card_overlay.h) at the same revision. Add their directory to your include path. The header defines the
 types and inline helpers that can stay resident. Include the implementation
 once in the screen overlay and exclude it from standalone compilation.
 
@@ -24,6 +24,48 @@ once in the screen overlay and exclude it from standalone compilation.
 The host supplies the overlay loader. Keep the card state, timer callback and
 input callbacks resident so the state survives when the overlay unloads.
 Load the overlay before calling any function defined in the implementation.
+
+## Cover the active screen
+
+Version 1.1 adds a shared input router and layer helpers. Create one transparent
+full-screen layer and keep it and your card state in the host. Call
+`meui_card_overlay_attach(layer, window)` when entering an app window and again
+on return, before destroying the outgoing window. No space needs to be set
+aside on a menu or editor. Before presenting a new alert, check
+`meui_card_overlay_ready(layer, window, priority_prompt)`. Queue the alert if
+a system window or a priority prompt is in front.
+
+Route touch events before the screen sees them. Pass a screen-relative Y
+coordinate and one of the three `MEUI_CARD_TOUCH_*` values. Set `blocked` for
+areas covered by hardware button labels. This example returns true when the
+screen should ignore the event.
+
+```c
+static uint8_t capture;
+bool route_card(MeuiCard *c, int event, int y, int height, bool blocked,
+                bool temporary) {
+  int route = meui_card_overlay_route(&capture, c, event, y, height, blocked);
+  if (route == MEUI_OVERLAY_CARD) {
+    if (event == MEUI_CARD_TOUCH_DOWN) meui_card_overlay_begin(c, temporary);
+    // Send the original event and coordinates to the loaded card handler.
+  }
+  return route != MEUI_OVERLAY_PASS;
+}
+```
+
+For a temporary message, `meui_card_overlay_begin` disables sideways paging.
+On `MEUI_CARD_EV_DISMISS`, keep the message in history when
+`meui_card_overlay_tucked(c)` is true. Otherwise remove it and notify the
+source. Let Back hide the card before popping a screen. Reapply your paging
+flags when reopening history. Music controls retain their own gestures.
+
+Hosts with an existing compatible renderer may include just
+`meui_card_overlay.h` after their card types and hit test. Each host must
+connect its window, delivery and input callbacks and rebuild. The helpers
+require no additional timer or persistent drawing buffer.
+
+Run `cc -std=c11 -Itests tests/overlay.c -o /tmp/cards-test && /tmp/cards-test`
+to check window selection and gesture ownership without a watch.
 
 ## Show a message
 

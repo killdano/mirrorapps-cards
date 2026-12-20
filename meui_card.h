@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Dan McCarthy. All rights reserved.
 #pragma once
 #include <pebble.h>
-#define MEUI_CARDS_VERSION "1.0.0"
+#define MEUI_CARDS_VERSION "1.1.0"
 #define MEUI_HAS_CARD 1                   // Message cards
 #define MEUI_HAS_CARD_COLOR 1             // Network colour
 #define MEUI_HAS_CARD_BAR 1               // Delayed entry via MeuiCard.wait
@@ -312,3 +312,5 @@ static inline bool meui_card_hit(const MeuiCard *c, int y, int screen_h) {
   int edges = more > MEUI_CARD_EDGES ? MEUI_CARD_EDGES : more;
   return y >= screen_h - c->h + (c->dy > 0 ? c->dy : 0) - edges * MEUI_CARD_EDGE;
 }
+
+#include "meui_card_overlay.h"
