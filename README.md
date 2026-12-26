@@ -64,8 +64,45 @@ Hosts with an existing compatible renderer may include just
 connect its window, delivery and input callbacks and rebuild. The helpers
 require no additional timer or persistent drawing buffer.
 
-Run `cc -std=c11 -Itests tests/overlay.c -o /tmp/cards-test && /tmp/cards-test`
-to check window selection and gesture ownership without a watch.
+Run `sh tests/run.sh` to check touch routing, card geometry and shadow
+coverage on both display shapes without a watch.
+
+## Card edges and display shapes
+
+Version 1.3 draws a six-pixel shadow along the rounded top of the stack.
+One row touches the edge and the dots thin out toward the app underneath.
+The dots stay fixed in screen coordinates during a swipe. Set
+`MeuiCardStyle.rule` to override the default dark or light edge.
+The shadow adds no height to the card or to its touch target.
+
+On Round 2 the text and player controls sit inside the dial. Pass the
+full screen width to the drawing and hit-test helpers. Hosts that move
+their own content can use `meui_card_cover_px(card, width)` during animation.
+
+For messages using MirrorMsg service codes, define `MEUI_CARD_SERVICE_BADGES`
+before including `meui_card.c`. A positive message token and a recognized
+service byte in `color` select the mark and sender colour. Other hosts
+keep the speech bubble, even if a badge colour matches a service code.
+
+## Keep a sliding button bar visible
+
+With version 1.2, call `meui_card_overlay_below(layer, buttons)` once when
+attaching to a window with a right-hand button layer. Keep that order while
+a card leaves and when the button labels change. In the update callback
+use the current frame of the button layer, including during animation.
+
+```c
+int inset = meui_card_overlay_inset(buttons, width);
+meui_card_draw_inset(ctx, card, &style, 0, width, height, inset);
+```
+
+Pass the full screen width to `meui_card_put` and `meui_card_step`.
+The inset renderer remeasures message text only when the available width
+changes. It keeps the height and photo fixed and uses an ellipsis if the
+smallest font still overflows. Pass zero when the buttons disappear.
+For music, set `keys_in` to the full button width so playback targets stay
+put. On touchdown, pass `x >= width - inset` as the router's `blocked`
+argument to keep the hardware button labels inert.
 
 ## Show a message
 
