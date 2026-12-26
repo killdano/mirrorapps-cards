@@ -2,7 +2,7 @@
 // Copyright (c) 2026 Dan McCarthy. All rights reserved.
 #pragma once
 #include <pebble.h>
-#define MEUI_CARDS_VERSION "1.1.0"
+#define MEUI_CARDS_VERSION "1.3.0"
 #define MEUI_HAS_CARD 1                   // Message cards
 #define MEUI_HAS_CARD_COLOR 1             // Network colour
 #define MEUI_HAS_CARD_BAR 1               // Delayed entry via MeuiCard.wait
@@ -19,7 +19,10 @@
 #define MEUI_HAS_CARD_ROW 1               // Single row of music controls
 
 // Playback glyphs.
+#ifndef MEUI_VCR_GLYPHS_DEFINED
+#define MEUI_VCR_GLYPHS_DEFINED
 enum { MEUI_VCR_PLAY = 0, MEUI_VCR_STOP = 1, MEUI_VCR_PAUSE = 2 };
+#endif
 
 #define MEUI_MT_TAP_MAX_MS       300
 #define MEUI_MT_SWIPE_MIN_PX     30
@@ -42,7 +45,7 @@ enum { MEUI_VCR_PLAY = 0, MEUI_VCR_STOP = 1, MEUI_VCR_PAUSE = 2 };
 #define MEUI_CARD_TEXT_LEN    121   // UTF-8 bytes including the NUL terminator
 #define MEUI_CARD_H           55    // Minimum height with a photo
 #define MEUI_CARD_H2          79    // Legacy two-line height
-#define MEUI_CARD_RADIUS      12    // Top corner radius
+#define MEUI_CARD_RADIUS      18
 #define MEUI_CARD_SHADOW      6     // Shadow height in pixels
 #define MEUI_CARD_RULE        2     // Reserved for compatibility
 #define MEUI_CARD_MARGIN      5
@@ -68,10 +71,10 @@ enum { MEUI_VCR_PLAY = 0, MEUI_VCR_STOP = 1, MEUI_VCR_PAUSE = 2 };
 
 // The network badge sits at the top right, level with the sender.
 #define MEUI_CARD_BADGE       18    // across, in px
-#define MEUI_CARD_BADGE_R     4     // its corners
-#define MEUI_CARD_BADGE_X     6     // from the card's right edge
+#define MEUI_CARD_BADGE_R     (MEUI_CARD_BADGE / 2)
+#define MEUI_CARD_BADGE_X     8
 #define MEUI_CARD_BADGE_Y     6     // from the card's top
-#define MEUI_CARD_BADGE_GAP   4     // between it and the sender (or "+N")
+#define MEUI_CARD_BADGE_GAP   5
 
 // A quick swipe must pass the distance threshold within the time limit.
 // A slow drag must cover half the height or a third of the width.
@@ -118,8 +121,17 @@ enum { MEUI_MUSIC_PLAYING = 1, MEUI_MUSIC_CAN_PREV = 2, MEUI_MUSIC_CAN_NEXT = 4,
 enum { MEUI_MUSIC_KEY_NONE = 0, MEUI_MUSIC_KEY_PREV, MEUI_MUSIC_KEY_PLAY, MEUI_MUSIC_KEY_NEXT,
        MEUI_MUSIC_KEY_VOL_DOWN, MEUI_MUSIC_KEY_VOL_UP,   // Volume keys
        MEUI_MUSIC_KEY_SEEK };                           // Seek bar
-#define MEUI_CARD_MUSIC_H       55   // Collapsed card height
-#define MEUI_CARD_MUSIC_OPEN_H  96   // Height with playback keys
+// Keep the last line inside the chord 31 px above the bottom of the dial.
+// Use identical margins when fitting, painting, seeking and testing keys.
+#ifdef PBL_PLATFORM_GABBRO
+#define MEUI_CARD_CHIN 31
+#define MEUI_CARD_INSET 44
+#else
+#define MEUI_CARD_CHIN 0
+#define MEUI_CARD_INSET 0
+#endif
+#define MEUI_CARD_MUSIC_H       (55 + MEUI_CARD_CHIN)
+#define MEUI_CARD_MUSIC_OPEN_H  (96 + MEUI_CARD_CHIN)
 #define MEUI_CARD_MUSIC_KEYS_Y  54   // Key offset from the top
 #define MEUI_CARD_MUSIC_KEY_H   36
 #define MEUI_CARD_MUSIC_POP_MS  6000 // Track notification
@@ -163,7 +175,7 @@ enum { MEUI_CTL_TIME = 1, MEUI_CTL_VOL = 2, MEUI_CTL_ON_TIME = 4, MEUI_CTL_ON_VO
 // Swipe left to request the next set. Swipe right for an earlier message
 // if available, otherwise for the previous set. A short downward drag
 // collapses the row. A long or quick downward swipe dismisses the card.
-#define MEUI_CARD_MUSIC_ROW_H   64   // Expanded card height
+#define MEUI_CARD_MUSIC_ROW_H   (64 + MEUI_CARD_CHIN)
 #define MEUI_CARD_MUSIC_ROW_Y   30   // Row offset from the top
 #define MEUI_CARD_MUSIC_ROW_KH  26   // Key height
 #define MEUI_CARD_MUSIC_ROW_X   6    // its margins, left and right (short of keys_in)
@@ -196,6 +208,7 @@ typedef struct {
   int16_t  dx, dy;    // offset from rest now (dragged, springing, leaving)
   int16_t  fx, fy;    // where BACK or OUT started from
   int16_t  tx0, ty0;  // the finger at touchdown
+  uint16_t fit_width; // last measured message width, in the gap before t0
   uint32_t t0;        // Phase start time, including any entry delay
   uint32_t until;     // Shake eligibility or music timeout deadline
   // Host delay in milliseconds before entry. meui_card_put() consumes it.
@@ -236,7 +249,7 @@ typedef struct {
 typedef struct {
   GColor bg;      // Background
   GColor ink;     // Text and badge outline. Clear selects automatic contrast.
-  GColor rule;    // Shadow above the stack
+  GColor rule;    // Outer shadow and separator between cards
   GColor box_ink; // Reserved for compatibility
 } MeuiCardStyle;
 
@@ -262,6 +275,18 @@ static inline void meui_card_photo_set(MeuiCard *c, const uint8_t *px, int d) {
 static inline bool meui_card_visible(const MeuiCard *c) {
   return c->phase != MEUI_CARD_HIDDEN;
 }
+
+// Visible height for a host that moves content while the card slides.
+static inline int16_t meui_card_cover_px(const MeuiCard *c, int width) {
+  if (!meui_card_visible(c) || c->dy >= c->h) return 0;
+  int depth = c->h - c->dy;
+  int edges = c->count > 1 ? c->count - 1 : 0;
+  depth += (edges > MEUI_CARD_EDGES ? MEUI_CARD_EDGES : edges) * MEUI_CARD_EDGE;
+  int side = c->dx < 0 ? -c->dx : c->dx;
+  int clear = width / 2 + 18;  // half the screen plus the marker radius and stroke
+  if (side >= width) return 0;
+  return side > clear ? depth * (width - side) / (width - clear) : depth;
+}
 // The single row has a fixed height. The standard layout grows with each control.
 static inline int meui_card_music_open_h(const MeuiCard *c) {
   if (c->music & MEUI_MUSIC_ROW) return MEUI_CARD_MUSIC_ROW_H;
@@ -272,6 +297,9 @@ static inline int meui_card_music_open_h(const MeuiCard *c) {
 // width and the y coordinate of the bottom edge. The right inset is
 // reserved for the host. A miss returns MEUI_MUSIC_KEY_NONE.
 static inline int meui_card_key_at(const MeuiCard *c, int x, int y, int w, int screen_h) {
+  x -= MEUI_CARD_INSET;
+  w -= 2 * MEUI_CARD_INSET;
+  if (x < c->dx || x >= c->dx + w) return MEUI_MUSIC_KEY_NONE;
   if (c->kind != MEUI_CARD_KIND_MUSIC || !(c->music & MEUI_MUSIC_OPEN)) return MEUI_MUSIC_KEY_NONE;
   if (c->music & MEUI_MUSIC_ROW) {
     int ry = screen_h - c->h + c->dy + MEUI_CARD_MUSIC_ROW_Y;

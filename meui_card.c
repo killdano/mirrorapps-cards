@@ -126,6 +126,85 @@ MEUI_FN void meui_card_badge(GContext *ctx, GColor net, GColor band, GColor ink,
   graphics_fill_rect(ctx, GRect(bx + 4, by + 14, 1, 1), 0, GCornerNone);
 }
 
+// Service marks from Simple Icons (CC0). Trademarks belong to their owners.
+typedef struct {
+  uint8_t code, fill, day, night;
+  uint16_t rows[14];
+} MeuiServiceBadge;
+static const MeuiServiceBadge MEUI_BADGES[] = {
+  { 0xE3, 0xC7, 0xC7, 0xDB,  // googlemessages
+    { 0x03f0, 0x07f8, 0x0ffc, 0x1ffe, 0x3c07, 0x39e7, 0x3807,
+      0x3807, 0x38e7, 0x380f, 0x1ffe, 0x0ffc, 0x07f8, 0x03f0 } },
+  { 0xEB, 0xD7, 0xD7, 0xEB,  // discord
+    { 0x0000, 0x0000, 0x0ffc, 0x0ffc, 0x1ffe, 0x1ffe, 0x3def,
+      0x38c7, 0x3ccf, 0x3fff, 0x3fff, 0x0c0c, 0x0000, 0x0000 } },
+  { 0xC2, 0xC7, 0xC7, 0xDB,  // messenger
+    { 0x03f0, 0x07f8, 0x0ffc, 0x1ffe, 0x3fff, 0x399f, 0x3c0f,
+      0x3c07, 0x3ef7, 0x1ffe, 0x1ffe, 0x0ffc, 0x07fc, 0x00cc } },
+  { 0xCD, 0xC9, 0xC4, 0xCD,  // whatsapp
+    { 0x03f0, 0x0618, 0x080c, 0x1006, 0x3033, 0x303b, 0x2031,
+      0x2031, 0x33e3, 0x33c3, 0x1802, 0x0c02, 0x073f, 0x03f3 } },
+  { 0xCB, 0xCA, 0xC6, 0xCB,  // telegram
+    { 0x03f0, 0x07f8, 0x0ffc, 0x1ffe, 0x3dff, 0x3c3f, 0x3c8f,
+      0x3c47, 0x3c3f, 0x3c7f, 0x1ffe, 0x0ffc, 0x07f8, 0x03f0 } },
+  { 0xC3, 0xD7, 0xC7, 0xDB,  // signal
+    { 0x02d0, 0x09e4, 0x1ffe, 0x0ffc, 0x2ffd, 0x1ffe, 0x3fff,
+      0x3fff, 0x1ffe, 0x2ffd, 0x0ffe, 0x1fff, 0x09ed, 0x02d7 } },
+  { 0xF6, 0xE2, 0xE1, 0xF6,  // instagram
+    { 0x0ffc, 0x1806, 0x3403, 0x2cc1, 0x23f1, 0x2211, 0x2619,
+      0x2619, 0x2211, 0x23f1, 0x20c1, 0x3003, 0x1806, 0x0ffc } },
+  { 0xC0, 0xC0, 0xC0, 0xFF,  // x
+    { 0x101f, 0x0812, 0x0424, 0x066c, 0x0348, 0x0190, 0x01b0,
+      0x0360, 0x0260, 0x0490, 0x0d98, 0x090c, 0x1206, 0x3e03 } },
+  { 0xC5, 0xC5, 0xC5, 0xDE,  // googlechat
+    { 0x07ff, 0x0fff, 0x1fff, 0x3807, 0x3807, 0x3807, 0x3807,
+      0x3807, 0x3fe7, 0x3fff, 0x3fff, 0x1ffe, 0x0038, 0x0018 } },
+  { 0xC6, 0xC6, 0xC6, 0xDB,  // linkedin
+    { 0x3fff, 0x3fff, 0x3ff3, 0x3ff3, 0x3fff, 0x38b3, 0x3013,
+      0x3313, 0x3313, 0x3313, 0x3313, 0x3393, 0x3fff, 0x3fff } },
+  { 0xC8, 0xC8, 0xC4, 0xCC,  // line
+    { 0x01e0, 0x07f8, 0x0ffc, 0x1ffe, 0x3bff, 0x381b, 0x381b,
+      0x3a97, 0x1ffe, 0x0ffe, 0x07f8, 0x03e0, 0x01c0, 0x0000 } },
+  { 0xD1, 0xD1, 0xD1, 0xFB,  // slack
+    { 0x0330, 0x03f0, 0x03f0, 0x0380, 0x3bbf, 0x3bff, 0x193e,
+      0x1f26, 0x3ff7, 0x3f77, 0x0070, 0x03f0, 0x03f0, 0x0330 } },
+  { 0xC9, 0xC9, 0xC4, 0xCD,  // imessage
+    { 0x1ffe, 0x3fff, 0x3f3f, 0x3c0f, 0x3807, 0x3003, 0x3003,
+      0x3003, 0x3003, 0x3807, 0x3e0f, 0x3fff, 0x3fff, 0x1ffe } },
+};
+
+MEUI_FN const MeuiServiceBadge *meui_service_badge(uint8_t code) {
+  for (unsigned i = 0; i < sizeof(MEUI_BADGES) / sizeof(MEUI_BADGES[0]); ++i) {
+    if (MEUI_BADGES[i].code == code) return &MEUI_BADGES[i];
+  }
+  return NULL;
+}
+
+// Draw the 14 px glyph in horizontal runs. No bitmap allocations or
+// per-message image data. Unknown services retain the chat bubble.
+MEUI_FN void meui_card_service_mark(GContext *ctx, const MeuiServiceBadge *badge,
+                             GColor net, GColor band, GColor ink, int bx, int by) {
+  const int s = MEUI_CARD_BADGE;
+  if (badge) {
+    GColor fill = { .argb = badge->fill };
+    graphics_context_set_fill_color(ctx, fill);
+    graphics_fill_rect(ctx, GRect(bx, by, s, s), 5, GCornersAll);
+    graphics_context_set_fill_color(ctx, GColorWhite);
+    for (int y = 0; y < 14; ++y) {
+      unsigned bits = badge->rows[y];
+      int x = 0;
+      while (bits) {
+        while (!(bits & 1)) { ++x; bits >>= 1; }
+        int start = x;
+        while (bits & 1) { ++x; bits >>= 1; }
+        graphics_fill_rect(ctx, GRect(bx + 2 + start, by + 2 + y, x - start, 1), 0, GCornerNone);
+      }
+    }
+    return;
+  }
+  meui_card_badge(ctx, net, band, ink, bx, by);
+}
+
 // The width the sender and the message get: the whole card, less margins.
 MEUI_FN int meui_card_text_w(int w) {
   return w - 2 * MEUI_CARD_MARGIN;
@@ -211,16 +290,24 @@ MEUI_FN int meui_card_line1(const char *s, GFont f, int lw) {
   return i;
 }
 
+// Hosts can specialise separate message and player overlays.
+MEUI_FN bool meui_card_is_music(const MeuiCard *c) {
+#if defined(MEUI_CARD_MESSAGE_ONLY)
+  return false;
+#elif defined(MEUI_CARD_PLAYER_ONLY)
+  return true;
+#else
+  return c->kind == MEUI_CARD_KIND_MUSIC;
+#endif
+}
+
 // Measure the card at width w. Only the first line shares space with
 // the photo. If no font fits, cap the line count and let the renderer
 // add an ellipsis.
-MEUI_FN void meui_card_fit(MeuiCard *c, int w) {
-  if (c->kind == MEUI_CARD_KIND_MUSIC) {   // Music layout depends on the controls and expansion state.
-    c->brk = 0;
-    c->font = MEUI_CARD_FONTS - 1;
-    c->h = (int16_t)(c->music & MEUI_MUSIC_OPEN ? meui_card_music_open_h(c) : MEUI_CARD_MUSIC_H);
-    return;
-  }
+// A new card sets its height. A sliding bar can change the text layout
+// within that height without moving the camera or changing the swipe area.
+MEUI_FN int meui_card_measure(MeuiCard *c, int w, int budget) {
+  c->fit_width = w;
   bool plain = true, d = meui_card_photo_d(c) != 0;
   for (const char *q = c->text; *q; q++) if ((uint8_t)*q >= 0x80) { plain = false; break; }
   int tw = meui_card_text_w(w), nw = w - MEUI_CARD_PHOTO_TX - MEUI_CARD_MARGIN;
@@ -234,13 +321,24 @@ MEUI_FN void meui_card_fit(MeuiCard *c, int w) {
     } else {
       lines = meui_card_lines(c->text, f, tw);
     }
-    if (lines <= MEUI_CARD_FONT_LINES[i]) break;
+    if (lines <= MEUI_CARD_FONT_LINES[i] && (!budget || lines * meui_card_lh(f) <= budget)) break;
   }
   if (i >= MEUI_CARD_FONTS) { i = MEUI_CARD_FONTS - 1; lines = MEUI_CARD_FONT_LINES[i]; }
   c->font = (uint8_t)i;
   c->brk = (uint8_t)(d ? brk : 0);
   int h = MEUI_CARD_TEXT_Y + lines * meui_card_lh(meui_card_font(i)) + MEUI_CARD_FOOT;
   if (d && h < MEUI_CARD_H) h = MEUI_CARD_H;
+  return h;
+}
+
+MEUI_FN void meui_card_fit(MeuiCard *c, int w) {
+  if (meui_card_is_music(c)) {   // Music layout depends on the controls and expansion state.
+    c->brk = 0;
+    c->font = MEUI_CARD_FONTS - 1;
+    c->h = (int16_t)(c->music & MEUI_MUSIC_OPEN ? meui_card_music_open_h(c) : MEUI_CARD_MUSIC_H);
+    return;
+  }
+  int h = meui_card_measure(c, w - 2 * MEUI_CARD_INSET, 0) + MEUI_CARD_CHIN;
   c->h = (int16_t)h;
 }
 
@@ -293,13 +391,13 @@ MEUI_FN uint32_t meui_card_step(MeuiCard *c, uint32_t now, int w, int *ev) {
       return (uint32_t)early;
     }
     // Vertical offsets in thousandths of the combined card and shadow height.
-    // Negative values create a short overshoot before the card settles.
-    static const int16_t in[MEUI_CARD_IN_FRAMES] = { 1000, 983, 661, -68, -34, -17, 0 };
+    // A monotone entry lets the host track the edge without bouncing.
+    static const int16_t in[MEUI_CARD_IN_FRAMES] = { 1000, 926, 741, 500, 259, 74, 0 };
     uint32_t k = t / MEUI_CARD_FRAME_MS;
     if (k < MEUI_CARD_IN_FRAMES) {
       c->dx = 0;
       int32_t v = (int32_t)in[k] * (c->h + MEUI_CARD_SHADOW);
-      c->dy = (int16_t)((v + (v < 0 ? -500 : 500)) / 1000);   // rounded
+      c->dy = (int16_t)((v + 500) / 1000);   // rounded
       return MEUI_CARD_FRAME_MS - (t % MEUI_CARD_FRAME_MS);
     }
     c->phase = MEUI_CARD_UP;
@@ -462,16 +560,22 @@ MEUI_FN int meui_ign(int x, int y) {
   return (int)((((in >> 8) * 13564u) & 0xFFFFFFu) >> 16);
 }
 
+// Artwork and shadow follow the same rounded corners.
+MEUI_FN int meui_card_corner_in(int d) {
+  static const uint8_t cut[MEUI_CARD_RADIUS] = {
+    18, 13, 10, 9, 7, 6, 5, 4, 4, 3, 2, 2, 2, 1, 1, 1, 1, 1
+  };
+  return d < MEUI_CARD_RADIUS ? cut[d] : 0;
+}
+
 // The top edge of card k of the stack in screen column sx (k = 0 the front
 // card, 1.. the ones peeking out behind it), or 0x7FFF where it has none.
 // x, w: the front card's left and width; top: its top.
 MEUI_FN int meui_card_edge_y(int k, int sx, int x, int w, int top) {
-  // Vertical inset of the rounded corner at each distance from the side.
-  static const uint8_t cut[MEUI_CARD_RADIUS] = { 12, 8, 6, 5, 4, 3, 2, 2, 1, 1, 1, 1 };
   int l = x + k * 6, r = x + w - k * 6;   // [l, r)
   if (sx < l || sx >= r) return 0x7FFF;
   int e = sx - l < r - 1 - sx ? sx - l : r - 1 - sx;
-  return top - k * MEUI_CARD_EDGE + (e < MEUI_CARD_RADIUS ? cut[e] : 0);
+  return top - k * MEUI_CARD_EDGE + meui_card_corner_in(e);
 }
 
 // Trace the highest edge of the stack in each column. Use six rows of
@@ -543,12 +647,6 @@ MEUI_FN void meui_card_blit(GContext *ctx, const uint8_t *src, int d, int px, in
 
 // Clip album art to the screen and rounded top corners. Each source
 // pixel covers a cell by cell square. Source row sy0 starts at py.
-static int meui_card_corner_in(int dy) {
-  if (dy >= MEUI_CARD_RADIUS) return 0;
-  int r = MEUI_CARD_RADIUS, y = r - dy, i = 0;
-  while (i < r && (r - i) * (r - i) + y * y > r * r) i++;   // left of the arc
-  return i;
-}
 MEUI_FN void meui_card_art_put(GContext *ctx, const uint8_t *src, int sw, int sh, int cell,
                                int sy0, int px, int py, int cx, int cw, int ctop,
                                int x0, int scr_w, int screen_h) {
@@ -594,7 +692,7 @@ MEUI_FN void meui_card_draw_art(GContext *ctx, const MeuiCard *c, int x, int w, 
   }
   bool row = (c->music & (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN)) == (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN);
   if ((st == MEUI_ART_SMALL || st == MEUI_ART_BLUR) && !row) {   // The single row needs the full width.
-    meui_card_art_put(ctx, c->art, c->art_w, c->art_h, 1, 0, x + MEUI_CARD_PHOTO_X,
+    meui_card_art_put(ctx, c->art, c->art_w, c->art_h, 1, 0, x + MEUI_CARD_INSET + MEUI_CARD_PHOTO_X,
                       top + MEUI_CARD_PHOTO_Y, x, w, top, x0, scr_w, screen_h);
   } else if (st == MEUI_ART_BIG || st == MEUI_ART_FULL) {
 #else
@@ -834,7 +932,7 @@ MEUI_FN void meui_card_seek_bar(const MeuiCard *c, int x, int w, int *bx, int *b
 // known. w: the screen's width.
 MEUI_FN int meui_card_seek_s(const MeuiCard *c, int x, int w) {
   int bx, bw;
-  meui_card_seek_bar(c, c->dx, w, &bx, &bw);
+  meui_card_seek_bar(c, c->dx + MEUI_CARD_INSET, w - 2 * MEUI_CARD_INSET, &bx, &bw);
   if (!c->dur_s || bw <= 0) return -1;
   int v = x - bx;
   if (v < 0) v = 0;
@@ -846,37 +944,57 @@ MEUI_FN void meui_card_row_key(GContext *ctx, int x, int y, int w, bool lit, GCo
   graphics_context_set_fill_color(ctx, lit ? net : face);
   graphics_fill_rect(ctx, GRect(x, y, w, MEUI_CARD_MUSIC_ROW_KH), 6, GCornersAll);
 }
-// The one row's contents: the song and artist on one line, the set's row,
-// the progress line. ne: where the line ends (the badge).
+// Center the title and badge together within the space left by the host.
+MEUI_FN GColor meui_card_title_ink(GColor band) {
+  return meui_card_ink(band).argb == GColorBlack.argb ? GColorBlueMoon : GColorCyan;
+}
+
+MEUI_FN int meui_card_title(GContext *ctx, const char *title, GColor accent,
+                             int left, int right, int top) {
+  GFont font = fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD);
+  int lead = MEUI_CARD_BADGE + MEUI_CARD_BADGE_GAP;
+  int room = right - left - lead;
+  if (room <= 0) return left;
+  int width = graphics_text_layout_get_content_size(title, font, GRect(0, 0, 700, 34),
+      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft).w;
+  int bx = left + (width < room ? (room - width) / 2 : 0);
+  int tx = bx + lead;
+  graphics_context_set_text_color(ctx, accent);
+  graphics_draw_text(ctx, title, font, GRect(tx, top - 4, right - tx, 34),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  return bx;
+}
+
 MEUI_FN void meui_card_draw_row(GContext *ctx, const MeuiCard *c, GColor band, GColor ink,
-                                GColor net, int x, int w, int top, int ne) {
+                                GColor net, int x, int w, int top, int tx, int ne) {
   bool nothing = c->music & MEUI_MUSIC_NOTHING, playing = c->music & MEUI_MUSIC_PLAYING;
   bool light = meui_card_ink(band).argb == GColorBlack.argb;
   GColor face = light ? GColorLightGray : GColorDarkGray;
   GColor dim = light ? GColorDarkGray : GColorLightGray;
   GColor acc = meui_card_ring(net, band) ? ink : net;
-  // "Song - Artist": the song in bold, then the artist where there's room.
+
   GFont fb = fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD), fr = fonts_get_system_font(FONT_KEY_GOTHIC_18);
-  int tx = x + MEUI_CARD_MUSIC_ROW_X, tw = ne - tx;
+  int tw = ne - tx;
   const char *song = nothing ? "Nothing playing" : c->sender;
-  GRect box = GRect(tx, top - 2, tw, 22);
+  GRect box = GRect(tx, top + 3, tw, 22);
   int sw = graphics_text_layout_get_content_size(song, fb, box, GTextOverflowModeTrailingEllipsis,
                                                  GTextAlignmentLeft).w;
-  graphics_context_set_text_color(ctx, ink);
+  graphics_context_set_text_color(ctx, meui_card_title_ink(band));
   graphics_draw_text(ctx, song, fb, box, GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   if (!nothing && c->text[0] && sw + 24 < tw) {
     char line[MEUI_CARD_SENDER_LEN + 4];
-    line[0] = ' '; line[1] = (char)0xC2; line[2] = (char)0xB7; line[3] = ' ';   // " . "
+    line[0] = ' '; line[1] = (char)0xC2; line[2] = (char)0xB7; line[3] = ' ';
     int i = 0;
     while (i < MEUI_CARD_SENDER_LEN - 1 && c->text[i]) { line[4 + i] = c->text[i]; i++; }
     line[4 + i] = '\0';
-    graphics_draw_text(ctx, line, fr, GRect(tx + sw, top - 2, tw - sw, 22),
+    graphics_context_set_text_color(ctx, ink);
+    graphics_draw_text(ctx, line, fr, GRect(tx + sw, top + 3, tw - sw, 22),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   }
   int rx = meui_card_row_x(x), rw = meui_card_row_w(c, w), ry = top + MEUI_CARD_MUSIC_ROW_Y;
   const int kh = MEUI_CARD_MUSIC_ROW_KH, gap = MEUI_CARD_MUSIC_ROW_GAP;
   if (rw <= 3 * kh) return;
-  if (c->ctl & MEUI_CTL_ON_VOL) {   // - [speaker ====      ] +
+  if (c->ctl & MEUI_CTL_ON_VOL) {
     for (int k = 0; k < 2; k++) {
       int kx = k ? rx + rw - kh : rx;
       bool lit = c->key == (k ? MEUI_MUSIC_KEY_VOL_UP : MEUI_MUSIC_KEY_VOL_DOWN);
@@ -897,7 +1015,7 @@ MEUI_FN void meui_card_draw_row(GContext *ctx, const MeuiCard *c, GColor band, G
       graphics_context_set_fill_color(ctx, acc);
       graphics_fill_rect(ctx, GRect(bx, ry + kh / 2 - 3, fw, 6), 3, GCornersAll);
     }
-  } else if (c->ctl & MEUI_CTL_ON_TIME) {   // 1:16 ====o------ 3:43
+  } else if (c->ctl & MEUI_CTL_ON_TIME) {
     GFont f = fonts_get_system_font(FONT_KEY_GOTHIC_14);
     char a[9], b[9];
     int pos = c->dur_s && c->pos_s > c->dur_s ? c->dur_s : c->pos_s, lw = meui_card_seek_lw(c);
@@ -923,7 +1041,7 @@ MEUI_FN void meui_card_draw_row(GContext *ctx, const MeuiCard *c, GColor band, G
       graphics_context_set_fill_color(ctx, acc);
       graphics_fill_circle(ctx, GPoint(bx + fw, ry + kh / 2), 6);
     }
-  } else {   // |<<  ||  >>|
+  } else {
     int kw = (rw - 2 * gap) / 3;
     for (int k = 0; k < 3; k++) {
       int key = MEUI_MUSIC_KEY_PREV + k, kx = rx + k * (kw + gap);
@@ -937,9 +1055,9 @@ MEUI_FN void meui_card_draw_row(GContext *ctx, const MeuiCard *c, GColor band, G
       else meui_card_skip_glyph(ctx, key == MEUI_MUSIC_KEY_PREV ? -1 : 1, cx, cy, 12, g);
     }
   }
-  // The progress line along the foot, when the time line isn't the row.
+
   if ((c->ctl & MEUI_CTL_TIME) && !(c->ctl & MEUI_CTL_ON_TIME) && c->dur_s) {
-    int ly = top + c->h - MEUI_CARD_MUSIC_LINE_H;
+    int ly = top + c->h - MEUI_CARD_CHIN - MEUI_CARD_MUSIC_LINE_H;
     int pos = c->pos_s > c->dur_s ? c->dur_s : c->pos_s;
     graphics_context_set_fill_color(ctx, face);
     graphics_fill_rect(ctx, GRect(x, ly, w, MEUI_CARD_MUSIC_LINE_H), 0, GCornerNone);
@@ -951,17 +1069,27 @@ MEUI_FN void meui_card_draw_row(GContext *ctx, const MeuiCard *c, GColor band, G
 // Draw track information and playback controls. A known player supplies
 // the badge and accent colour. Otherwise the badge shows playback state.
 MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band, GColor ink,
-                                  GColor net, int x, int w, int top) {
+                                  GColor net, int x, int w, int top, int sidebar) {
   bool nothing = c->music & MEUI_MUSIC_NOTHING, playing = c->music & MEUI_MUSIC_PLAYING;
-  int bx = x + w - MEUI_CARD_BADGE_X - MEUI_CARD_BADGE, by = top + MEUI_CARD_BADGE_Y;
-#ifndef MEUI_CARD_COMPACT
-  uint8_t pa = meui_card_player_argb(c);
-  if (pa) net.argb = pa;
-#else
+#ifdef MEUI_CARD_COMPACT
+  bool row = false;
   const uint8_t pa = 0;
+#else
+  uint8_t pa = meui_card_player_argb(c);
+  bool row = (c->music & (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN)) == (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN);
 #endif
+  int tx = x + MEUI_CARD_BADGE_X, end = x + w - sidebar - MEUI_CARD_BADGE_X;
+  if (!row && c->art && c->art_w) {
+    if (c->art_style == MEUI_ART_SMALL || c->art_style == MEUI_ART_BLUR)
+      tx = x + MEUI_CARD_PHOTO_X + c->art_w + MEUI_CARD_PHOTO_GAP;
+    else if (c->art_style == MEUI_ART_BIG)
+      tx = x + MEUI_ART_BIG_TX;
+  }
+  int bx = tx, by = top + MEUI_CARD_BADGE_Y;
+  if (!row) bx = meui_card_title(ctx, nothing ? "Nothing playing" : c->sender, meui_card_title_ink(band), tx, end, top);
+  if (pa) net.argb = pa;
   int in = 0;
-  if (pa && meui_card_ring(net, band)) {   // a badge that would melt into the band: a ring
+  if (meui_card_ring(net, band)) {
     graphics_context_set_fill_color(ctx, ink);
     graphics_fill_rect(ctx, GRect(bx, by, MEUI_CARD_BADGE, MEUI_CARD_BADGE), MEUI_CARD_BADGE_R, GCornersAll);
     in = 1;
@@ -972,31 +1100,18 @@ MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band,
   if (pa) meui_card_player_mark(ctx, c->player, bx, by, meui_card_ink(net));
   else meui_vcr_glyph(ctx, playing ? MEUI_VCR_PAUSE : MEUI_VCR_PLAY, bx + MEUI_CARD_BADGE / 2 + (playing ? 1 : 2),
                       by + MEUI_CARD_BADGE / 2, 10, meui_card_ink(net));
-  int tx = x + MEUI_CARD_MARGIN, ne = bx - MEUI_CARD_BADGE_GAP;
-#ifndef MEUI_CARD_COMPACT
-  if ((c->music & (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN)) == (MEUI_MUSIC_ROW | MEUI_MUSIC_OPEN)) {
-    meui_card_draw_row(ctx, c, band, ink, net, x, w, top, ne);
+  if (row) {
+    meui_card_draw_row(ctx, c, band, ink, net, x, w, top, bx + MEUI_CARD_BADGE + MEUI_CARD_BADGE_GAP, end);
     return;
   }
-#endif
-  // Offset the text for a thumbnail or the faded edge of large artwork.
-  if (c->art && c->art_w) {
-    if (c->art_style == MEUI_ART_SMALL || c->art_style == MEUI_ART_BLUR)
-      tx = x + MEUI_CARD_PHOTO_X + c->art_w + MEUI_CARD_PHOTO_GAP;
-    else if (c->art_style == MEUI_ART_BIG)
-      tx = x + MEUI_ART_BIG_TX;
-  }
   graphics_context_set_text_color(ctx, ink);
-  graphics_draw_text(ctx, nothing ? "Nothing playing" : c->sender, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
-                     GRect(tx, top - 4, ne - tx, 34), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
   if (!nothing && c->text[0])
     graphics_draw_text(ctx, c->text, fonts_get_system_font(FONT_KEY_GOTHIC_24),
-                       GRect(tx, top + MEUI_CARD_TEXT_Y, x + MEUI_CARD_MARGIN + meui_card_text_w(w) - tx, 30),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+                       GRect(tx, top + MEUI_CARD_TEXT_Y, end - tx, 30),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
   if (!(c->music & MEUI_MUSIC_OPEN)) return;
 #if !defined(MEUI_CARD_ROW_ONLY)
-  // The standard layout shows all three playback keys. The accent marks
-  // the active key and grey indicates an unavailable action.
+
   bool light = meui_card_ink(band).argb == GColorBlack.argb;
   GColor face = light ? GColorLightGray : GColorDarkGray;
   int kx = x + MEUI_CARD_MARGIN, kw = (w - 2 * MEUI_CARD_MARGIN - c->keys_in) / 3;
@@ -1013,49 +1128,50 @@ MEUI_FN void meui_card_draw_music(GContext *ctx, const MeuiCard *c, GColor band,
     if (key == MEUI_MUSIC_KEY_PLAY) meui_vcr_glyph(ctx, playing ? MEUI_VCR_PAUSE : MEUI_VCR_PLAY, cx + (playing ? 0 : 2), cy, 16, g);
     else meui_card_skip_glyph(ctx, key == MEUI_MUSIC_KEY_PREV ? -1 : 1, cx, cy, 14, g);
   }
-  // Align the progress and volume bars with the keys.
+
 #ifndef MEUI_CARD_COMPACT
   if (c->ctl & (MEUI_CTL_TIME | MEUI_CTL_VOL))
     meui_card_draw_ctl(ctx, c, ink, meui_card_ring(net, band) ? ink : net, face,
                        kx + 2, kx + 3 * kw - 2, top);
 #endif
-
 #endif
 }
 // Draw from a full-screen layer. The shadow uses framebuffer coordinates.
 // The card starts at x0, spans w pixels and rests against screen_h.
-MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyle *st,
-                            int x0, int w, int screen_h) {
-  if (c->phase == MEUI_CARD_HIDDEN) return;
+MEUI_FN void meui_card_paint(GContext *ctx, const MeuiCard *c, const MeuiCardStyle *st,
+                             int x0, int w, int screen_h, int sidebar) {
+  int screen_w = w;
   int top = screen_h - c->h + c->dy;
   int x = x0 + c->dx;
   int more = c->count > 1 ? c->count - 1 : 0;
   int edges = more > MEUI_CARD_EDGES ? MEUI_CARD_EDGES : more;
-  if (top - edges * MEUI_CARD_EDGE - MEUI_CARD_SHADOW >= screen_h) return;   // waiting below
-  // The host sets the palette and each message supplies its badge colour.
+  if (top - edges * MEUI_CARD_EDGE - MEUI_CARD_SHADOW >= screen_h) return;
+
   GColor band = meui_card_bg(st);
   GColor ink = meui_card_fg(st, band);
   GColor net = meui_card_net(c);
-  if (meui_card_art_dark(c)) { band = GColorBlack; ink = GColorWhite; }
+  if (meui_card_is_music(c) && meui_card_art_dark(c)) { band = GColorBlack; ink = GColorWhite; }
   graphics_context_set_antialiased(ctx, true);
-  // Draw the outer shadow once, then paint from back to front. A thin
-  // separator keeps adjacent cards of the same colour distinct.
-  meui_card_shadow(ctx, st->rule, 0, edges, MEUI_CARD_SHADOW, x, w, top, x0, w, screen_h);
+
+  // Draw one shadow around the stack. Separate the cards with a single row.
+  GColor edge = st->rule;
+  if (!(edge.argb & 0xc0)) edge.argb = meui_card_ink(band).argb == GColorBlack.argb ? 0xc5 : 0xda;
+  meui_card_shadow(ctx, edge, 0, edges, MEUI_CARD_SHADOW, x, w, top, x0, w, screen_h);
   for (int k = edges; k >= 0; k--) {
-    if (k < edges) meui_card_shadow(ctx, st->rule, k, k, 1, x, w, top, x0, w, screen_h);
+    if (k < edges) meui_card_shadow(ctx, edge, k, k, 1, x, w, top, x0, w, screen_h);
     meui_card_fill(ctx, band, k, x, w, top, screen_h);
   }
-  if (c->kind == MEUI_CARD_KIND_MUSIC) {
-    meui_card_draw_art(ctx, c, x, w, top, x0, w, screen_h);
-    meui_card_draw_music(ctx, c, band, ink, net, x, w, top);
+  if (meui_card_is_music(c)) meui_card_draw_art(ctx, c, x, w, top, x0, w, screen_h);
+  x += MEUI_CARD_INSET;
+  w -= 2 * MEUI_CARD_INSET;
+  sidebar = sidebar > MEUI_CARD_INSET ? sidebar - MEUI_CARD_INSET : 0;
+  if (meui_card_is_music(c)) {
+    meui_card_draw_music(ctx, c, band, ink, net, x, w, top, sidebar);
     return;
   }
-  // Align the badge with the sender.
-  int bx = x + w - MEUI_CARD_BADGE_X - MEUI_CARD_BADGE;
-  meui_card_badge(ctx, net, band, ink, bx, top + MEUI_CARD_BADGE_Y);
-  int ne = bx - MEUI_CARD_BADGE_GAP;   // where the sender's row ends
-  // "+N" between the sender and the badge once more are waiting than the
-  // edges show.
+
+  w -= sidebar;
+  int ne = x + w - MEUI_CARD_BADGE_X;
   int tx = x + MEUI_CARD_MARGIN, tw = meui_card_text_w(w), pw = 0;
   if (more > MEUI_CARD_EDGES) {
     char plus[4];
@@ -1070,22 +1186,28 @@ MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyl
                        GRect(ne - pw, top + 6, pw, 22),
                        GTextOverflowModeFill, GTextAlignmentRight, NULL);
   }
-  // Reserve the full photo slot even when the image is smaller.
+
   int d = meui_card_photo_d(c);
   int nx = tx;
   if (d) {
     int in = (MEUI_CARD_PHOTO_D - d) / 2;
     meui_card_blit(ctx, c->photo, d, x + MEUI_CARD_PHOTO_X + in,
-                   top + MEUI_CARD_PHOTO_Y + in, x0, w, screen_h);
+                   top + MEUI_CARD_PHOTO_Y + in, x0, screen_w, screen_h);
     nx = x + MEUI_CARD_PHOTO_TX;
   }
   int nw = tx + tw - nx;
-  // Leave room for the badge and overflow count beside the sender.
+
+  const MeuiServiceBadge *badge = NULL;
+  GColor accent = meui_card_title_ink(band);
+#ifdef MEUI_CARD_SERVICE_BADGES
+  if (c->token > 0) badge = meui_service_badge(c->color);
+  if (badge) accent.argb = ink.argb == GColorBlack.argb ? badge->day : badge->night;
+  else if (c->token > 0) accent = ink.argb == GColorBlack.argb ? GColorVividViolet : GColorBabyBlueEyes;
+#endif
+  int bx = meui_card_title(ctx, c->sender, accent, d ? nx : x + MEUI_CARD_BADGE_X, ne - pw, top);
+  meui_card_service_mark(ctx, badge, net, band, ink, bx, top + MEUI_CARD_BADGE_Y);
   graphics_context_set_text_color(ctx, ink);
-  graphics_draw_text(ctx, c->sender, fonts_get_system_font(FONT_KEY_GOTHIC_28_BOLD),
-                     GRect(nx, top - 4, ne - pw - nx, 34),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  // Pad the text box so the last line and any ellipsis remain visible.
+
   int fi = c->font < MEUI_CARD_FONTS ? c->font : MEUI_CARD_FONTS - 1;
   GFont f = meui_card_font(fi);
   int lh = meui_card_lh(f), up = MEUI_CARD_FONT_UP[fi], ty = top + MEUI_CARD_TEXT_Y - up;
@@ -1094,7 +1216,7 @@ MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyl
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
     return;
   }
-  // Use the saved break beside the photo and the full width below it.
+
   char line[MEUI_CARD_TEXT_LEN];
   meui_card_head(line, c->text, c->brk);
   graphics_draw_text(ctx, line, f, GRect(nx, ty, nw, lh + 4 + up),
@@ -1103,6 +1225,27 @@ MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyl
   if (*rest && MEUI_CARD_FONT_LINES[fi] > 1)
     graphics_draw_text(ctx, rest, f, GRect(tx, ty + lh, tw, (MEUI_CARD_FONT_LINES[fi] - 1) * lh + 4 + up),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+}
+
+// The backing and artwork extend beneath the buttons. Only the usable
+// content width changes. Keep the player's key grid and hit tests in sync.
+MEUI_FN void meui_card_draw_inset(GContext *ctx, MeuiCard *c, const MeuiCardStyle *st,
+                                  int x0, int w, int screen_h, int sidebar) {
+  if (c->phase == MEUI_CARD_HIDDEN) return;
+  if (sidebar < 0) sidebar = 0;
+  int width = w - 2 * MEUI_CARD_INSET;
+  if (sidebar > MEUI_CARD_INSET) width -= sidebar - MEUI_CARD_INSET;
+  if (!meui_card_is_music(c) && c->fit_width != width) {
+    int budget = c->h - MEUI_CARD_CHIN - MEUI_CARD_TEXT_Y - MEUI_CARD_FOOT;
+    meui_card_measure(c, width, budget);
+  }
+  meui_card_paint(ctx, c, st, x0, w, screen_h, sidebar);
+}
+
+// Callers without a sliding button bar use the entire width.
+MEUI_FN void meui_card_draw(GContext *ctx, const MeuiCard *c, const MeuiCardStyle *st,
+                            int x0, int w, int screen_h) {
+  if (c->phase != MEUI_CARD_HIDDEN) meui_card_paint(ctx, c, st, x0, w, screen_h, 0);
 }
 
 // ----------------------------------------------------------------------------

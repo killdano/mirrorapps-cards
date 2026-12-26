@@ -15,6 +15,22 @@ int main(void) {
   assert(layer.parent == &editor.root);
   assert(meui_card_overlay_ready(&layer, &editor, false));
 
+  Layer buttons = {.parent = &menu.root};
+  meui_card_overlay_below(&layer, &buttons);
+  assert(layer.parent == &menu.root && layer.above == &buttons);
+  assert(meui_card_overlay_inset(NULL, 200) == 0);
+  for (int round = 0; round <= 1; round++) {
+    int width = round ? 260 : 200, bar = round ? 54 : 30;
+    buttons.frame.size.w = bar;
+    for (int px = -1; px <= bar + 1; px++) {
+      buttons.frame.origin.x = width - px;
+      assert(meui_card_overlay_inset(&buttons, width) == (px < 0 ? 0 : px > bar ? bar : px));
+    }
+    buttons.hidden = true;
+    assert(meui_card_overlay_inset(&buttons, width) == 0);
+    buttons.hidden = false;
+  }
+
   MeuiCard card = {.phase = MEUI_CARD_UP, .h = 64, .page = MEUI_CARD_PAGE_ON};
   uint8_t capture = 0;
 #define SEND(event,y,block) meui_card_overlay_route(&capture, &card, MEUI_CARD_TOUCH_##event, y, 228, block)

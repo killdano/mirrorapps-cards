@@ -10,6 +10,24 @@ static inline void meui_card_overlay_attach(Layer *layer, Window *window) {
   layer_add_child(window_get_root_layer(window), layer);
 }
 
+// Keep physical button hints above the card, including its last frame on
+// dismissal. Use this when restoring the card from a different window too.
+static inline void meui_card_overlay_below(Layer *layer, Layer *buttons) {
+  if (!layer || !buttons) return;
+  layer_remove_from_parent(layer);
+  layer_insert_below_sibling(layer, buttons);
+}
+
+// The visible part of a right-hand button layer, in screen coordinates.
+// Use the current frame for both layout and touchdown, even mid-slide.
+static inline int meui_card_overlay_inset(Layer *buttons, int width) {
+  if (!buttons || layer_get_hidden(buttons)) return 0;
+  GRect b = layer_get_frame(buttons);
+  int visible = width - b.origin.x;
+  if (visible <= 0) return 0;
+  return visible < b.size.w ? visible : b.size.w;
+}
+
 // The host supplies its active app window. Another window (e.g. system
 // dictation) or a priority prompt defers delivery to the host's queue.
 static inline bool meui_card_overlay_ready(Layer *layer, Window *window, bool priority) {
